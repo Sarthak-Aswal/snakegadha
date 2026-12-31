@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixel Morph</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #111; color: #eee; text-align: center; padding: 16px; }
+  canvas { width: min(90vw, 480px); aspect-ratio: 1; image-rendering: pixelated; background: #000; border-radius: 8px; }
+  label { display: block; margin: 12px; }
+</style>
+</head>
+<body>
+  <h2>Pixel Morph</h2>
+  <label id="targetBox" hidden>Choose Snigdha's photo: <input type="file" id="targetInput" accept="image/*"></label>
+  <label>Upload your image: <input type="file" id="sourceInput" accept="image/*"></label>
+  <canvas id="canvas"></canvas>
+
+<script>
+const SIZE = 160;               // higher = sharper but slower
+const N = SIZE * SIZE;
+const canvas = document.getElementById('canvas');
+canvas.width = canvas.height = SIZE;
+const ctx = canvas.getContext('2d');
+let target = null, source = null, frame = 0;
+
+// Centre-crop to a square and return the pixel data
+function getPixels(img) {
+  const c = document.createElement('canvas');
+  c.width = c.height = SIZE;
+  const x = c.getContext('2d');
+  const s = Math.min(img.width, img.height);
+  x.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, SIZE, SIZE);
+  return x.getImageData(0, 0, SIZE, SIZE).data;
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+// Use snigdha.jpg from the same folder if possible, otherwise ask for it
+loadImage('snigdha.jpg')
+  .then(img => { target = getPixels(img); morph(); })
+  .catch(() => { document.getElementById('targetBox').hidden = false; });
+
+async function handleFile(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const data = getPixels(await loadImage(url));
+  URL.revokeObjectURL(url);
+  if (e.target.id === 'targetInput') target = data;
+  else source = data;
+  morph();
+}
+document.getElementById('targetInput').onchange = handleFile;
+document.getElementById('sourceInput').onchange = handleFile;
+
+const brightness = (d, i) => 0.299 * d[i*4] + 0.587 * d[i*4+1] + 0.114 * d[i*4+2];
+
+function diff(s, t) {
+  const r = source[s*4] - target[t*4];
+  const g = source[s*4+1] - target[t*4+1];
+  const b = source[s*4+2] - target[t*4+2];
+  return r*r + g*g + b*b;
+}
+
+// dest[i] = where source pixel i should move to
+function match() {
+  const order = d => [...Array(N).keys()].sort((a, b) => brightness(d, a) - brightness(d, b));
+  const s = order(source), t = order(target);
+  const at = new Int32Array(N);            // at[position] = source pixel placed there
+  for (let k = 0; k < N; k++) at[t[k]] = s[k];
+
+  // Improve colours: swap two pixels whenever it reduces the error
+  for (let k = 0; k < N * 150; k++) {
+    const a = Math.random() * N | 0, b = Math.random() * N | 0;
+    if (diff(at[a], b) + diff(at[b], a) < diff(at[a], a) + diff(at[b], b)) {
+      [at[a], at[b]] = [at[b], at[a]];
+    }
+  }
+  const dest = new Int32Array(N);
+  for (let p = 0; p < N; p++) dest[at[p]] = p;
+  return dest;
+}
+
+function morph() {
+  if (!source || !target) return;
+  cancelAnimationFrame(frame);
+  const dest = match();
+  const out = ctx.createImageData(SIZE, SIZE);
+  let start = null;
+
+  function draw(now) {
+    start ??= now;
+    const p = Math.max(0, Math.min((now - start - 800) / 3000, 1));  // pause, then move
+    const e = p * p * (3 - 2 * p);                                   // smooth easing
+    out.data.fill(0);
+    for (let i = 0; i < N; i++) {
+      const x0 = i % SIZE, y0 = i / SIZE | 0;
+      const x1 = dest[i] % SIZE, y1 = dest[i] / SIZE | 0;
+      const j = (Math.round(y0 + (y1 - y0) * e) * SIZE + Math.round(x0 + (x1 - x0) * e)) * 4;
+      out.data[j] = source[i*4];
+      out.data[j+1] = source[i*4+1];
+      out.data[j+2] = source[i*4+2];
+      out.data[j+3] = 255;
+    }
+    ctx.putImageData(out, 0, 0);
+    if (p < 1) frame = requestAnimationFrame(draw);
+  }
+  frame = requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>
