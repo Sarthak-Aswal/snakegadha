@@ -12,7 +12,7 @@
 </head>
 <body>
   <h2>Pixel Morph</h2>
-  <!-- <label id="targetBox" hidden>Choose Snigdha's photo: <input type="file" id="targetInput" accept="image/*"></label> -->
+  <p id="msg"></p>
   <label>Upload your image: <input type="file" id="sourceInput" accept="image/*"></label>
   <canvas id="canvas"></canvas>
 
@@ -43,10 +43,14 @@ function loadImage(src) {
   });
 }
 
-// Use snigdha.jpg from the same folder if possible, otherwise ask for it
-loadImage('snigdha.jpg')
+// Snigdha's photo is read from the same folder (.jpeg or .jpg)
+loadImage('snigdha.jpeg')
+  .catch(() => loadImage('snigdha.jpg'))
   .then(img => { target = getPixels(img); morph(); })
-  .catch(() => { document.getElementById('targetBox').hidden = false; });
+  .catch(() => {
+    document.getElementById('msg').textContent =
+      'Could not load the photo. Open this page from GitHub Pages or a local server.';
+  });
 
 async function handleFile(e) {
   const file = e.target.files[0];
@@ -54,11 +58,9 @@ async function handleFile(e) {
   const url = URL.createObjectURL(file);
   const data = getPixels(await loadImage(url));
   URL.revokeObjectURL(url);
-  if (e.target.id === 'targetInput') target = data;
-  else source = data;
+  source = data;
   morph();
 }
-document.getElementById('targetInput').onchange = handleFile;
 document.getElementById('sourceInput').onchange = handleFile;
 
 const brightness = (d, i) => 0.299 * d[i*4] + 0.587 * d[i*4+1] + 0.114 * d[i*4+2];
